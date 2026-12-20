@@ -1,0 +1,15 @@
+{
+  "name": "ravi-properties",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ravi Properties — Full-Stack Real Estate Marketplace",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "start:server": "npm --prefix server start",
+    "bootstrap:admin": "npm --prefix server run bootstrap:admin",
+    "test:smoke": "node server/tests/smokeTest.js"
+  }
+}
