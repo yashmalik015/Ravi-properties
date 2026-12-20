@@ -46,10 +46,13 @@ export const LoginPage = () => {
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
-              <label className="label-field">Email Address</label>
+              <label htmlFor="login-email" className="label-field">Email Address</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-muted" />
                 <input
+                  id="login-email"
+                  name="email"
+                  autoComplete="email"
                   required
                   type="email"
                   value={form.email}
@@ -62,7 +65,7 @@ export const LoginPage = () => {
 
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wide text-stone-muted">Password</label>
+                <label htmlFor="login-password" className="text-xs font-semibold uppercase tracking-wide text-stone-muted">Password</label>
                 <Link to="/forgot-password" className="text-xs font-semibold text-gold-700 hover:underline">
                   Forgot password?
                 </Link>
@@ -70,6 +73,9 @@ export const LoginPage = () => {
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-muted" />
                 <input
+                  id="login-password"
+                  name="password"
+                  autoComplete="current-password"
                   required
                   type="password"
                   value={form.password}
