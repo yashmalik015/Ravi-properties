@@ -20,7 +20,7 @@ export const verifyRefreshToken = (token) => jwt.verify(token, env.jwtRefreshSec
 
 export const authCookieOptions = {
   httpOnly: true,
-  sameSite: env.isProd ? 'strict' : 'lax',
+  sameSite: env.isProd ? 'none' : 'lax',
   secure: env.isProd,
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };

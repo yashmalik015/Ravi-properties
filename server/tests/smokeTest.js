@@ -27,6 +27,7 @@ const run = async () => {
   });
 
   server.close();
+  process.exit(process.exitCode || 0);
 };
 
 run().catch((err) => {

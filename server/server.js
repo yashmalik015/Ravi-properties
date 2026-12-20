@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { env, isCloudinaryConfigured } from './config/env.js';
-import { connectDB } from './config/db.js';
+import { connectDB, getDatabaseState } from './config/db.js';
 import { logger } from './utils/logger.js';
 import { sanitizeMongoQuery } from './utils/apiResponse.js';
 import { apiLimiter } from './middleware/rateLimiter.js';
@@ -28,6 +28,8 @@ import adminRoutes from './routes/adminRoutes.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
+app.set('trust proxy', 1);
+
 // Security headers
 app.use(
   helmet({
@@ -35,19 +37,23 @@ app.use(
   })
 );
 
-// CORS
-const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim());
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || !env.isProd) {
-        return callback(null, true);
-      }
-      return callback(new Error('CORS policy blocked this origin.'));
-    },
-    credentials: true,
-  })
-);
+// Explicit CORS allowlist (never wildcard with credentials)
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/+$/, '');
+    if (env.corsOrigins.includes(normalized)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Parsing & logging
 app.use(express.json({ limit: '10mb' }));
@@ -55,7 +61,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
 if (!env.isProd) app.use(morgan('dev'));
 
-// Basic NoSQL injection sanitization on body & query
+// NoSQL injection sanitization on body & query
 app.use((req, _res, next) => {
   if (req.body) req.body = sanitizeMongoQuery(req.body);
   if (req.query) req.query = sanitizeMongoQuery(req.query);
@@ -65,19 +71,56 @@ app.use((req, _res, next) => {
 // Rate limiting
 app.use('/api', apiLimiter);
 
-// Static uploads fallback (when Cloudinary is not configured)
-app.use('/uploads', express.static(UPLOADS_DIR));
+// Static uploads fallback (local development only)
+if (!env.isVercel) {
+  app.use('/uploads', express.static(UPLOADS_DIR));
+}
 
-// Health check
-app.get('/api/health', (_req, res) => {
+// Root status check
+app.get('/', (_req, res) => {
   res.json({
-    success: true,
-    service: 'Ravi Properties API',
+    ok: true,
+    service: 'ravi-properties-api',
+    health: '/api/health',
+  });
+});
+
+// Production health check — reflects actual MongoDB connectivity
+app.get('/api/health', async (_req, res) => {
+  let dbState = getDatabaseState();
+  if (dbState !== 'connected' && env.mongoUri) {
+    try {
+      await connectDB();
+      dbState = getDatabaseState();
+    } catch {
+      dbState = 'disconnected';
+    }
+  }
+  const ok = dbState === 'connected';
+  res.status(ok ? 200 : 503).json({
+    ok,
+    success: ok,
+    service: 'ravi-properties-api',
+    database: dbState,
     env: env.nodeEnv,
-    mediaStorage: isCloudinaryConfigured() ? 'cloudinary' : 'local-uploads-fallback',
+    mediaStorage: isCloudinaryConfigured() ? 'cloudinary' : 'not-configured',
     timestamp: new Date().toISOString(),
   });
 });
+
+// Ensure cached MongoDB connection is ready for every serverless API invocation
+const ensureDb = async (_req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    logger.error('Database unavailable for request:', err.message);
+    res.status(503).json({
+      success: false,
+      message: 'Database connection is currently unavailable. Please verify server configuration.',
+    });
+  }
+};
 
 // SEO: robots.txt & dynamic sitemap.xml
 app.get('/robots.txt', (_req, res) => {
@@ -86,7 +129,7 @@ app.get('/robots.txt', (_req, res) => {
   );
 });
 
-app.get('/sitemap.xml', async (_req, res, next) => {
+app.get('/sitemap.xml', ensureDb, async (_req, res, next) => {
   try {
     const properties = await Property.find({ listingStatus: { $in: ['published', 'approved'] } })
       .select('slug updatedAt')
@@ -112,16 +155,16 @@ app.get('/sitemap.xml', async (_req, res, next) => {
   }
 });
 
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/properties', propertyRoutes);
-app.use('/api/wishlist', wishlistRoutes);
-app.use('/api/inquiries', inquiryRoutes);
-app.use('/api/site-visits', siteVisitRoutes);
-app.use('/api/notifications', notificationRoutes);
-app.use('/api/cms', cmsRoutes);
-app.use('/api/uploads', uploadRoutes);
-app.use('/api/admin', adminRoutes);
+// API Routes (with serverless-safe cached DB connection)
+app.use('/api/auth', ensureDb, authRoutes);
+app.use('/api/properties', ensureDb, propertyRoutes);
+app.use('/api/wishlist', ensureDb, wishlistRoutes);
+app.use('/api/inquiries', ensureDb, inquiryRoutes);
+app.use('/api/site-visits', ensureDb, siteVisitRoutes);
+app.use('/api/notifications', ensureDb, notificationRoutes);
+app.use('/api/cms', ensureDb, cmsRoutes);
+app.use('/api/uploads', ensureDb, uploadRoutes);
+app.use('/api/admin', ensureDb, adminRoutes);
 
 // 404 & Error Handlers
 app.use(notFoundHandler);
@@ -129,9 +172,14 @@ app.use(errorHandler);
 
 const startServer = async () => {
   try {
-    await connectDB();
+    if (env.mongoUri) {
+      await connectDB();
+    } else {
+      logger.warn('MONGODB_URI is not set — server started without DB connection.');
+    }
     app.listen(env.port, () => {
       logger.info(`Ravi Properties API running on http://localhost:${env.port}`);
+      logger.info(`Allowed CORS origins: ${env.corsOrigins.join(', ')}`);
       logger.info(`Media storage mode: ${isCloudinaryConfigured() ? 'Cloudinary' : 'Local /uploads fallback'}`);
     });
   } catch (err) {
@@ -140,8 +188,8 @@ const startServer = async () => {
   }
 };
 
-// Only start directly when run as main module
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__dirname, 'server.js')) {
+// Only start HTTP listener when executed directly (NOT when imported by Vercel)
+if (!env.isVercel && process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__dirname, 'server.js')) {
   startServer();
 }
 

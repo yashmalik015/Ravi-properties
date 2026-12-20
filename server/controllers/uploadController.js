@@ -24,6 +24,12 @@ const processFile = async (file, folder = 'properties') => {
   if (isCloudinaryConfigured()) {
     return uploadToCloudinary(file.buffer, isVideo ? 'video' : 'image', folder);
   }
+  if (env.isProd || env.isVercel) {
+    throw new ApiError(
+      503,
+      'Media storage (Cloudinary) is not configured on the server yet. Add CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET in Vercel.'
+    );
+  }
   return saveBufferLocally(file.buffer, file.originalname, folder);
 };
 

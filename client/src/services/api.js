@@ -1,10 +1,17 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env.VITE_API_URL || '/api';
+const resolveBaseUrl = () => {
+  const configured = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL;
+  if (configured) return configured.replace(/\/+$/, '');
+  return import.meta.env.PROD ? 'https://ravi-properties-vk7l.vercel.app/api' : '/api';
+};
+
+export const API_BASE_URL = resolveBaseUrl();
 
 export const api = axios.create({
-  baseURL,
+  baseURL: API_BASE_URL,
   withCredentials: true,
+  timeout: 20000,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -19,7 +26,27 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (res) => res,
   (err) => {
-    const message = err.response?.data?.message || err.message || 'Request failed';
+    const status = err.response?.status;
+    if (status === 401 && localStorage.getItem('rp_token')) {
+      const reqUrl = err.config?.url || '';
+      if (!reqUrl.includes('/auth/login') && !reqUrl.includes('/auth/google')) {
+        localStorage.removeItem('rp_token');
+      }
+    }
+
+    let message = err.response?.data?.message;
+    if (!message) {
+      if (err.code === 'ECONNABORTED') {
+        message = 'Request timed out. Please try again.';
+      } else if (!err.response) {
+        message = 'Unable to reach the server. Please check your connection and try again.';
+      } else if (status === 403) {
+        message = 'You do not have permission to perform this action.';
+      } else {
+        message = err.message || 'Request failed';
+      }
+    }
+
     err.userMessage = message;
     return Promise.reject(err);
   }

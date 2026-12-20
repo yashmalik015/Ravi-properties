@@ -6,15 +6,37 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+const parseOrigins = (raw = '') =>
+  raw
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
+const defaultClientUrl = process.env.CLIENT_URL || 'http://localhost:5173';
+const configuredOrigins = parseOrigins(
+  process.env.CORS_ORIGINS ||
+    `${defaultClientUrl},https://ravi-properties.vercel.app,http://localhost:5173`
+);
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
+  isVercel: Boolean(process.env.VERCEL),
   port: Number(process.env.PORT) || 5000,
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
-  mongoUri: process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/ravi_properties',
-  jwtSecret: process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'dev-jwt-secret-change-in-production-ravi-properties'),
+  clientUrl: defaultClientUrl.replace(/\/+$/, ''),
+  corsOrigins: Array.from(new Set(configuredOrigins)),
+  mongoUri: process.env.MONGODB_URI || process.env.MONGO_URI || '',
+  jwtSecret:
+    process.env.JWT_SECRET ||
+    (process.env.NODE_ENV === 'production'
+      ? ''
+      : 'dev-jwt-secret-change-in-production-ravi-properties'),
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'dev-refresh-secret-change-in-production-ravi-properties'),
+  jwtRefreshSecret:
+    process.env.JWT_REFRESH_SECRET ||
+    (process.env.NODE_ENV === 'production'
+      ? ''
+      : 'dev-refresh-secret-change-in-production-ravi-properties'),
   jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   cloudinary: {
